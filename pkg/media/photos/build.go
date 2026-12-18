@@ -10,6 +10,7 @@ func Build(p product.Context, settings storage.Section[schema.Photos], most func
 	l := New(Options{
 		Settings: settings,
 		Dir:      p.Path("photos"),
+		Keep:     6,
 		DeviceID: p.Screen,
 		Most:     most,
 	})

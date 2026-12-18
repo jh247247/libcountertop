@@ -250,8 +250,17 @@ func TestNoPictureRepeatsUntilTheDeckRunsOut(t *testing.T) {
 		}
 		seen[p.ID] = true
 	}
+	if p, ok := l.Next(); ok {
+		t.Errorf("replayed %q before a fresh draw", p.ID)
+	}
+	srv.assets = 4
+	l.step(context.Background())
+	if p, ok := l.Next(); !ok || p.ID != "a3" {
+		t.Fatalf("expected the newly added picture, got %q", p.ID)
+	}
+	l.step(context.Background())
 	if p, ok := l.Next(); !ok || !seen[p.ID] {
-		t.Errorf("after the deck ran out, got %+v; want a cached one again", p)
+		t.Errorf("small album did not start another cycle: %q", p.ID)
 	}
 }
 
@@ -321,15 +330,21 @@ func TestASourceRecoversAfterTheServerComesBack(t *testing.T) {
 	}
 }
 
-func TestCachedPicturesSurviveARestartWithoutTheServer(t *testing.T) {
+func TestRestartWaitsForFreshPictures(t *testing.T) {
 	dir := t.TempDir()
-	srv := &server{version: "v3.3.1", key: "k", assets: 5}
-	l, _ := library(t, on(schema.Immich{Server: srv.start(t), Key: "k"}), dir)
+	srv := &server{version: "v3.3.1", key: "k", assets: 8}
+	cfg := on(schema.Immich{Server: srv.start(t), Key: "k"})
+	l, _ := library(t, cfg, dir)
 	l.step(context.Background())
+	l.Next()
 
-	again, _ := library(t, on(schema.Immich{Server: "http://127.0.0.1:1", Key: "k"}), dir)
+	again, _ := library(t, cfg, dir)
+	if p, ok := again.Next(); ok {
+		t.Fatalf("replayed %q before reconnecting", p.ID)
+	}
+	again.step(context.Background())
 	p, ok := again.Next()
-	if !ok || string(p.Data) != "jpeg "+p.ID || p.Place != "Lisbon, Portugal" {
+	if !ok || p.ID != "a4" || string(p.Data) != "jpeg a4" {
 		t.Errorf("after a restart got %+v %v", p, ok)
 	}
 }
@@ -341,7 +356,7 @@ func face(x1, y1, x2, y2 int) map[string]any {
 	}
 }
 
-func TestFacesComeAsSharesOfThePhotoAndSurviveARestart(t *testing.T) {
+func TestFacesComeAsSharesOfTheFreshPhoto(t *testing.T) {
 	dir := t.TempDir()
 	srv := &server{version: "v3.3.1", key: "k", assets: 6,
 		perms: []string{"server.about", "asset.read", "asset.view", "face.read"}}
@@ -352,8 +367,7 @@ func TestFacesComeAsSharesOfThePhotoAndSurviveARestart(t *testing.T) {
 	}
 
 	want := []Box{{0.1, 0.05, 0.3, 0.25}, {0.5, 0.4, 0.6, 0.5}}
-	again, _ := library(t, on(schema.Immich{Server: "http://127.0.0.1:1", Key: "k"}), dir)
-	p, ok := again.Next()
+	p, ok := l.Next()
 	if !ok || !slices.Equal(p.Faces, want) {
 		t.Errorf("faces %+v, want %+v", p.Faces, want)
 	}

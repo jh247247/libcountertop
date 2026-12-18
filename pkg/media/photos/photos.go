@@ -182,11 +182,11 @@ func (l *Library) State(key string) State {
 
 func (l *Library) Next() (Picture, bool) {
 	l.mu.Lock()
-	if len(l.ready) == 0 {
+	if l.next >= len(l.ready) {
 		l.mu.Unlock()
 		return Picture{}, false
 	}
-	e := l.ready[l.next%len(l.ready)]
+	e := l.ready[l.next]
 	l.next++
 	l.mu.Unlock()
 
@@ -282,6 +282,13 @@ func (l *Library) draw(ctx context.Context, f *feed, cfg schema.Photos) {
 		return out
 	}
 	f.deck = append(append(keep(front), f.deck...), keep(back)...)
+	// A small album can fit entirely in history. Start its next cycle only
+	// from a fresh server response, never by wrapping the local cursor.
+	if len(f.deck) == 0 && len(back) > 0 && l.next == len(l.ready) {
+		l.dropLocked(f.p.Key())
+		clear(seen)
+		f.deck = keep(back)
+	}
 }
 
 func (l *Library) prefetch(ctx context.Context) {
@@ -397,24 +404,29 @@ func (l *Library) close(f *feed) {
 
 func (l *Library) drop(source string) {
 	l.mu.Lock()
+	removed := l.dropLocked(source)
+	l.mu.Unlock()
+	if removed {
+		l.save()
+	}
+}
+
+func (l *Library) dropLocked(source string) bool {
 	kept := l.ready[:0]
-	removed := false
+	next := l.next
 	for i, e := range l.ready {
 		if e.Source != source {
 			kept = append(kept, e)
 			continue
 		}
 		_ = os.Remove(l.file(e))
-		removed = true
-		if i < l.next {
+		if i < next {
 			l.next--
 		}
 	}
+	removed := len(kept) != len(l.ready)
 	l.ready = kept
-	l.mu.Unlock()
-	if removed {
-		l.save()
-	}
+	return removed
 }
 
 func (l *Library) fail(f *feed, err error) {
@@ -511,6 +523,8 @@ func (l *Library) load() {
 			kept[filepath.Base(l.file(e))] = true
 		}
 	}
+	// Remember previous IDs for deduplication, not as a new playback queue.
+	l.next = len(l.ready)
 	files, _ := os.ReadDir(l.o.Dir)
 	for _, f := range files {
 		if !f.IsDir() && !kept[f.Name()] {
