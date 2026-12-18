@@ -114,6 +114,15 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 		}
 		if !v.Photo(n, area, look) {
 			layers = append(layers, widgets.Placed(area, a.ground(pal.Background)))
+			continue
+		}
+		if night.Quiet() {
+			continue
+		}
+		if pic, ok := v.Frame(n).Showing(); ok {
+			if text := photoCaption(pic.Place, pic.Taken); text != "" {
+				layers = append(layers, captionLayer(w, area, text))
+			}
 		}
 	}
 	if face, ok := clockview.Of(idle.Face); ok {
@@ -159,6 +168,39 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 		Content: layers,
 		OnClick: wake,
 	})
+}
+
+func photoCaption(place string, taken time.Time) string {
+	if taken.IsZero() {
+		return place
+	}
+	date := taken.Format("2 Jan 2006")
+	if place == "" {
+		return date
+	}
+	return place + " · " + date
+}
+
+func captionLayer(w *gogui.Window, area ui.Rect, text string) gogui.View {
+	size := float32(min(area.W, area.H)) * 0.04
+	style := gogui.CurrentTheme().Cfg.TextStyleDef
+	style.Color = gogui.RGB(250, 251, 252)
+	style.Size = clockview.Fitted(w, text, style, float32(area.W)-2*size, size)
+	shadow := style
+	shadow.Color = gogui.RGBA(12, 16, 20, 210)
+	inset := int(size)
+	line := ui.Rect{X: inset, Y: inset, W: area.W - 2*inset, H: 2 * inset}
+	behind := line
+	behind.X++
+	behind.Y += 2
+	return widgets.Placed(area, gogui.Column(gogui.ContainerCfg{
+		Sizing:  gogui.FillFill,
+		Padding: gogui.NoPadding,
+		Content: []gogui.View{
+			widgets.Placed(behind, gogui.Label(text, shadow)),
+			widgets.Placed(line, gogui.Label(text, style)),
+		},
+	}))
 }
 
 func (a *App) visualScreen(v *visualview.View) *Screen {

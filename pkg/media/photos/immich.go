@@ -239,7 +239,8 @@ func match[T any](wants []string, all []T, of func(T) (string, []string)) ([]str
 func describe(a immich.Asset, year int) Found {
 	f := Found{ID: a.ID, Year: year, Taken: a.Local}
 	if a.Exif != nil {
-		if a.Exif.Taken != "" {
+		// Immich's localDateTime preserves the day at the camera, even across UTC midnight.
+		if f.Taken == "" {
 			f.Taken = a.Exif.Taken
 		}
 		f.Place = place(a.Exif)

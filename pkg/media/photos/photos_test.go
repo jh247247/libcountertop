@@ -103,8 +103,10 @@ func (s *server) start(t *testing.T) string {
 			out = append(out, map[string]any{
 				"id":            fmt.Sprintf("a%d", i),
 				"type":          "IMAGE",
-				"localDateTime": "2020-05-01T10:00:00.000Z",
-				"exifInfo":      map[string]any{"city": "Lisbon", "country": "Portugal"},
+				"localDateTime": "2020-05-01T00:30:00.000Z",
+				"exifInfo": map[string]any{
+					"city": "Lisbon", "country": "Portugal", "dateTimeOriginal": "2020-04-30T23:30:00Z",
+				},
 				"people": []map[string]any{
 					{"id": "p", "name": "Ana"},
 					{"id": "q", "name": ""},
@@ -218,7 +220,7 @@ func TestItKeepsPicturesAheadWithMemoriesFirst(t *testing.T) {
 	}
 	second, _ := l.Next()
 	if second.Place != "Lisbon, Portugal" || len(second.People) != 1 ||
-		second.Taken.Year() != 2020 {
+		second.Taken.Format(time.DateOnly) != "2020-05-01" {
 		t.Errorf("second picture %+v", second)
 	}
 
