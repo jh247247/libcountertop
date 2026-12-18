@@ -237,6 +237,29 @@ func TestItKeepsPicturesAheadWithMemoriesFirst(t *testing.T) {
 	}
 }
 
+func TestRecentBiasKeepsOlderPhotosInRotation(t *testing.T) {
+	now := time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
+	picks := []Found{
+		{ID: "old", Taken: "2018-05-01T00:00:00Z"},
+		{ID: "boundary", Taken: "2025-10-14T09:00:00Z"},
+		{ID: "unknown"},
+		{ID: "future", Taken: "2030-01-01T00:00:00Z"},
+		{ID: "new", Taken: "2026-10-01T00:00:00Z"},
+		{ID: "older", Taken: "2017-01-01T00:00:00Z"},
+	}
+	got := favorRecent(picks, now)
+	ids := map[string]bool{}
+	for _, pick := range got {
+		ids[pick.ID] = true
+	}
+	if len(ids) != 4 || !ids["new"] || !ids["boundary"] {
+		t.Fatalf("expected both recent photos and two others, got %v", ids)
+	}
+	if len(favorRecent(picks, now.AddDate(10, 0, 0))) != len(picks) {
+		t.Error("an older-only selection lost photos")
+	}
+}
+
 func TestNoPictureRepeatsUntilTheDeckRunsOut(t *testing.T) {
 	srv := &server{version: "v3.3.1", key: "k", assets: 3}
 	l, _ := library(t, on(schema.Immich{Server: srv.start(t), Key: "k"}), t.TempDir())

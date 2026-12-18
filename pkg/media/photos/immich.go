@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/url"
 	"slices"
 	"strings"
@@ -114,8 +115,30 @@ func (s *immichSession) Draw(
 		for _, a := range found {
 			back = append(back, describe(a, 0))
 		}
+		if len(back) == deckSize {
+			back = favorRecent(back, now)
+		}
 	}
 	return front, back, nil
+}
+
+// Keep every recent pick and sample an equal number of older ones from
+// Immich's random order. Never dilute a selection that's already newer.
+func favorRecent(picks []Found, now time.Time) []Found {
+	cutoff := now.AddDate(-1, 0, 0)
+	recent := 0
+	for i, p := range picks {
+		taken, err := time.Parse(time.RFC3339, p.Taken)
+		if err == nil && !taken.Before(cutoff) && !taken.After(now) {
+			picks[i], picks[recent] = picks[recent], picks[i]
+			recent++
+		}
+	}
+	if recent > 0 && recent*2 < len(picks) {
+		picks = picks[:2*recent]
+	}
+	rand.Shuffle(len(picks), func(i, j int) { picks[i], picks[j] = picks[j], picks[i] })
+	return picks
 }
 
 func (s *immichSession) Faces(ctx context.Context, id string) []Box {
