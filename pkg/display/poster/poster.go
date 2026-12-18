@@ -109,6 +109,20 @@ func (p *Poster) step(now time.Time, kicked, woke bool) {
 	}
 }
 
+func (p *Poster) Page(slot int, forward bool) {
+	frame := p.frame
+	if slot == 1 {
+		frame = p.second
+	}
+	turn := frame.Previous
+	if forward {
+		turn = frame.Next
+	}
+	if turn(time.Now()) && slot == 0 {
+		p.record()
+	}
+}
+
 func (p *Poster) Previous() {
 	now := time.Now()
 	if p.options.Settings.Read().Enabled && p.frame.Previous(now) {

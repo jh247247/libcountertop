@@ -242,25 +242,8 @@ func (a *App) nativeDash(w *gogui.Window, vw, vh, top, margin int, pal theme.The
 		}
 		return append(layers, kind.Draw(w, at, showing, pal))
 	}
-	if a.o.Poster != nil && a.o.Poster.Shows() && cfg.Idle.First.Photos() && cfg.Idle.Second.Photos() {
-		areas := idleview.Areas(vw, vh, 2)
-		a.pairDrawn = a.paper(areas[0], pal.Background) &&
-			a.secondPaper.Keep(areas[1], a.o.Poster.Look(pal.Background))
-		if a.pairDrawn {
-			for i, area := range areas {
-				frame := a.o.Poster.Frame()
-				if i == 1 {
-					frame = a.o.Poster.Second()
-				}
-				area.Y += top
-				area.H -= top
-				if pic, ok := frame.Showing(); ok {
-					if text := photoCaption(pic.Place, pic.Taken); text != "" {
-						layers = append(layers, captionLayer(w, area, text, cfg.Weather.Dashboard && i == 1))
-					}
-				}
-			}
-		}
+	if cfg.Idle.First.Photos() && cfg.Idle.Second.Photos() {
+		layers = a.photoPair(w, vw, vh, top, pal.Background, cfg.Weather.Dashboard)
 	}
 	if !a.pairDrawn {
 		a.paper(ui.Rect{W: vw, H: vh}, pal.Background)
@@ -278,6 +261,32 @@ func (a *App) nativeDash(w *gogui.Window, vw, vh, top, margin int, pal theme.The
 			func(colors theme.Theme) gogui.View {
 				return a.weather.Layer(w, r, cfg.Weather.WeatherLayout, vw, vh, float32(top), colors)
 			}))
+	}
+	return layers
+}
+
+// Keep both GPU layers alive when only the dashboard controls change.
+func (a *App) photoPair(w *gogui.Window, vw, vh, top int, bg theme.Color, weather bool) []gogui.View {
+	areas := idleview.Areas(vw, vh, 2)
+	if !a.paper(areas[0], bg) || !a.secondPaper.Keep(areas[1], a.o.Poster.Look(bg)) {
+		return nil
+	}
+	a.pairDrawn = true
+	var layers []gogui.View
+	for i, area := range areas {
+		frame := a.o.Poster.Frame()
+		if i == 1 {
+			frame = a.o.Poster.Second()
+		}
+		pic, ok := frame.Showing()
+		if !ok {
+			continue
+		}
+		area.Y += top
+		area.H -= top
+		if text := photoCaption(pic.Place, pic.Taken); text != "" {
+			layers = append(layers, captionLayer(w, area, text, weather && i == 1))
+		}
 	}
 	return layers
 }

@@ -91,18 +91,25 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 	cfg := a.o.Settings()
 	idle := idleview.Dark(cfg.Idle, cfg.Clock.Face, night)
 	pal := a.ui.Palette()
-	slots := v.Keep(vw, vh)
+	var layers []gogui.View
+	if idle.First.Photos() && idle.Second.Photos() && a.o.Poster != nil && a.o.Poster.Shows() {
+		look := a.o.Poster.Look(pal.Background)
+		if look.Fit == idle.PhotoFit && look.Change == idle.PhotoChange && look.Span == idle.PhotoEvery.After() {
+			layers = a.photoPair(w, vw, vh, 0, pal.Background, cfg.Weather.Idle)
+		}
+	}
+	shared := a.pairDrawn
+	slots := v.Keep(vw, vh, shared)
 	areas := idleview.Areas(vw, vh, len(slots))
 	spot := v.Spot(idle, time.Now())
 	box := dashboard.Place(spot.At, spot.Align, idle.Size, vw, vh)
 
 	whole := ui.Rect{W: vw, H: vh}
-	var layers []gogui.View
 	if len(slots) == 0 && (night.Quiet() || !a.paper(whole, pal.Background)) {
 		layers = append(layers, widgets.Placed(whole, a.ground(pal.Background)))
 	}
 	for n, slot := range slots {
-		if !slot.Photos() {
+		if shared || !slot.Photos() {
 			continue
 		}
 		area := areas[n]
@@ -161,9 +168,11 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 	}
 	for n, slot := range slots {
 		if slot.Photos() {
-			layers = append(
-				layers,
-				photoframe.Taps(areas[n], func(forward bool) { v.Page(n, forward) })...)
+			page := v.Page
+			if shared {
+				page = a.o.Poster.Page
+			}
+			layers = append(layers, photoframe.Taps(areas[n], func(forward bool) { page(n, forward) })...)
 		}
 	}
 	return gogui.Column(gogui.ContainerCfg{

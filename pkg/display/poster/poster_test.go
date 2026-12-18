@@ -62,6 +62,12 @@ func TestPairedWallpaperRotatesAndGoesBackTogether(t *testing.T) {
 	check("id3", "id4")
 	p.Previous()
 	check("id1", "id2")
+	p.Page(1, true)
+	check("id1", "id4")
+	p.Page(0, true)
+	check("id3", "id4")
+	p.Page(1, false)
+	check("id3", "id2")
 	posterConfig.Enabled = false
 	p.step(now, false, false)
 	check("", "")

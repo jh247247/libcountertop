@@ -41,8 +41,9 @@ type View struct {
 	gl     [2]*shading
 	broken [2]visual.Visual
 
-	frames [2]*photoframe.Frame
-	stages [2]*photoframe.Stage
+	frames    [2]*photoframe.Frame
+	stages    [2]*photoframe.Stage
+	wallpaper bool
 }
 
 func New(options Dependencies) *View { return &View{options: options} }
@@ -93,11 +94,12 @@ func (v *View) read() Settings {
 	return cfg
 }
 
-func (v *View) Keep(w, h int) []config.IdleVisual {
+func (v *View) Keep(w, h int, wallpaper bool) []config.IdleVisual {
 	cfg := v.read()
 	slots := Chosen(cfg.Idle)
 
 	v.mu.Lock()
+	v.wallpaper = wallpaper
 	if !v.running {
 		v.running = true
 		ctx, cancel := context.WithCancel(context.Background())
@@ -124,6 +126,9 @@ func (v *View) Keep(w, h int) []config.IdleVisual {
 	for n, area := range Areas(w, h, len(slots)) {
 		if slots[n].Photos() {
 			v.unshadeSlot(n)
+			if wallpaper {
+				v.unstage(n)
+			}
 			continue
 		}
 		v.unstage(n)
@@ -184,6 +189,12 @@ func (v *View) Page(n int, forward bool) {
 }
 
 func (v *View) turnPhotos(cfg Settings, now time.Time) {
+	v.mu.Lock()
+	wallpaper := v.wallpaper
+	v.mu.Unlock()
+	if wallpaper {
+		return
+	}
 	every := cfg.Idle.PhotoEvery.After()
 	for n, slot := range Chosen(cfg.Idle) {
 		if !slot.Photos() {
