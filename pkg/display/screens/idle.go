@@ -121,7 +121,7 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 		}
 		if pic, ok := v.Frame(n).Showing(); ok {
 			if text := photoCaption(pic.Place, pic.Taken); text != "" {
-				layers = append(layers, captionLayer(w, area, text))
+				layers = append(layers, captionLayer(w, area, text, cfg.Weather.Idle && n == len(slots)-1))
 			}
 		}
 	}
@@ -136,7 +136,9 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 		}
 		for _, p := range idleview.Pieces(pal, tones, areas, box) {
 			r.Behind = a.behind(idle.Backing, box, p.Palette)
-			clock := face.Draw(w, box, r, cfg.Clock.Ink.Over(p.Palette))
+			clock := photoOverlay(box.W, box.H, cfg.Clock.Ink.Over(p.Palette),
+				!night.Quiet() && idle.First.Photos() && face.Name == "plain",
+				func(ink theme.Theme) gogui.View { return face.Draw(w, box, r, ink) })
 			if p.Clip.W == 0 {
 				layers = append(layers, widgets.Placed(box, clock))
 				continue
@@ -152,7 +154,10 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 	}
 	if r, ok := a.o.Forecast.Now(); (ok || a.weather.Alerting()) && cfg.Weather.Idle &&
 		!night.Quiet() {
-		layers = append(layers, a.weather.Layer(w, r, cfg.Weather.SaverLayout(), vw, vh, 0, pal))
+		layout := cfg.Weather.SaverLayout()
+		layers = append(layers, photoOverlay(vw, vh, pal,
+			idle.First.Photos() && layout.Look == schema.WeatherCompact && !a.weather.Alerting(),
+			func(ink theme.Theme) gogui.View { return a.weather.Layer(w, r, layout, vw, vh, 0, ink) }))
 	}
 	for n, slot := range slots {
 		if slot.Photos() {
@@ -170,6 +175,20 @@ func (a *App) idle(w *gogui.Window, v *idleview.View) gogui.View {
 	})
 }
 
+func photoOverlay(width, height int, ink theme.Theme, overPhoto bool, draw func(theme.Theme) gogui.View) gogui.View {
+	if !overPhoto {
+		return draw(ink)
+	}
+	shadow := theme.Color{R: 12, G: 16, B: 20}
+	ink.Text, ink.Muted = shadow, shadow
+	behind := draw(ink)
+	ink.Text, ink.Muted = widgets.White, widgets.White
+	return stack([]gogui.View{
+		widgets.Placed(ui.Rect{X: 1, Y: 2, W: width, H: height}, behind),
+		widgets.Placed(ui.Rect{W: width, H: height}, draw(ink)),
+	})
+}
+
 func photoCaption(place string, taken time.Time) string {
 	if taken.IsZero() {
 		return place
@@ -181,8 +200,11 @@ func photoCaption(place string, taken time.Time) string {
 	return place + " · " + date
 }
 
-func captionLayer(w *gogui.Window, area ui.Rect, text string) gogui.View {
+func captionLayer(w *gogui.Window, area ui.Rect, text string, weather bool) gogui.View {
 	size := float32(min(area.W, area.H)) * 0.04
+	if weather {
+		area.W -= int(8 * size)
+	}
 	style := gogui.CurrentTheme().Cfg.TextStyleDef
 	style.Color = gogui.RGB(250, 251, 252)
 	style.Size = clockview.Fitted(w, text, style, float32(area.W)-2*size, size)

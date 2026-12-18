@@ -38,6 +38,35 @@ func (f *fakePhotos) Next() (photos.Picture, bool) {
 	return photos.Picture{ID: "id" + string(rune('0'+f.calls)), Data: f.data}, true
 }
 
+func TestPairedWallpaperRotatesAndGoesBackTogether(t *testing.T) {
+	src := &fakePhotos{data: jpegOf(64, 48, color.RGBA{200, 50, 50, 255})}
+	posterConfig = config.DefaultPoster()
+	posterConfig.Enabled = true
+	defer func() { posterConfig = config.DefaultPoster() }()
+	o := testOptions()
+	o.Photos = src
+	p := New(o)
+	p.SetPaired(true)
+	now := time.Now()
+	check := func(left, right string) {
+		t.Helper()
+		a, _ := p.Frame().Showing()
+		b, _ := p.Second().Showing()
+		if a.ID != left || b.ID != right {
+			t.Fatalf("got %q and %q, want %q and %q", a.ID, b.ID, left, right)
+		}
+	}
+	p.step(now, true, false)
+	check("id1", "id2")
+	p.step(now.Add(time.Hour), false, false)
+	check("id3", "id4")
+	p.Previous()
+	check("id1", "id2")
+	posterConfig.Enabled = false
+	p.step(now, false, false)
+	check("", "")
+}
+
 func TestTheScheduleTakesTheNextPictureWhenDue(t *testing.T) {
 	src := &fakePhotos{data: jpegOf(64, 48, color.RGBA{200, 50, 50, 255})}
 	posterConfig = config.DefaultPoster()

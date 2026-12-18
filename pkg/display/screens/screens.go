@@ -235,6 +235,9 @@ type App struct {
 	touched touches
 
 	wallpaper    *photoframe.Stage
+	secondPaper  *photoframe.Stage
+	paired       atomic.Bool
+	pairDrawn    bool
 	papered      atomic.Bool
 	papering     bool
 	homeDrawn    bool
@@ -259,6 +262,11 @@ func New(o Options) *App {
 			GPU:     o.GPU,
 			Display: o.Display,
 			Visible: a.papered.Load,
+		})
+		a.secondPaper = photoframe.NewStage(o.Poster.Second(), photoframe.StageOptions{
+			GPU:     o.GPU,
+			Display: o.Display,
+			Visible: a.paired.Load,
 		})
 	}
 	if o.Home != nil {

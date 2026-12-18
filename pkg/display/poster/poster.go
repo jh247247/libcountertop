@@ -3,6 +3,7 @@ package poster
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	esphome "github.com/ygelfand/go-esphome-device"
@@ -31,7 +32,9 @@ type Poster struct {
 
 	kick chan struct{}
 
-	frame *photoframe.Frame
+	frame  *photoframe.Frame
+	second *photoframe.Frame
+	paired atomic.Bool
 }
 
 func New(o Dependencies) *Poster {
@@ -39,8 +42,10 @@ func New(o Dependencies) *Poster {
 		options: o,
 		kick:    make(chan struct{}, 1),
 		frame:   photoframe.New("wallpaper", o.Photos),
+		second:  photoframe.New("wallpaper2", o.Photos),
 	}
 	p.frame.Changed.Listen(func(v int) { p.Changed.Emit(v) })
+	p.second.Changed.Listen(func(v int) { p.Changed.Emit(v) })
 	p.build()
 	return p
 }
@@ -96,14 +101,20 @@ func (p *Poster) step(now time.Time, kicked, woke bool) {
 			due = p.frame.Due(now, every)
 		}
 	}
-	if !due || !p.frame.Next(now) {
-		return
+	if due && p.frame.Next(now) {
+		p.record()
 	}
-	p.record()
+	if p.paired.Load() && (due || p.second.Due(now, 0)) {
+		p.second.Next(now)
+	}
 }
 
 func (p *Poster) Previous() {
-	if p.options.Settings.Read().Enabled && p.frame.Previous(time.Now()) {
+	now := time.Now()
+	if p.options.Settings.Read().Enabled && p.frame.Previous(now) {
+		if p.paired.Load() {
+			p.second.Previous(now)
+		}
 		p.record()
 	}
 }
@@ -117,7 +128,18 @@ func (p *Poster) record() {
 	slog.Info("poster changed", "asset", pic.ID)
 }
 
-func (p *Poster) drop() { p.frame.Drop() }
+func (p *Poster) drop() {
+	p.frame.Drop()
+	p.second.Drop()
+}
+
+func (p *Poster) Second() *photoframe.Frame { return p.second }
+
+func (p *Poster) SetPaired(on bool) {
+	if p.paired.Swap(on) != on && on {
+		p.Next()
+	}
+}
 
 func (p *Poster) Frame() *photoframe.Frame { return p.frame }
 

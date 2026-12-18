@@ -7,6 +7,7 @@ import (
 
 	"github.com/ygelfand/libcountertop/pkg/display/clockview"
 	"github.com/ygelfand/libcountertop/pkg/display/dashboard"
+	"github.com/ygelfand/libcountertop/pkg/display/idleview"
 	"github.com/ygelfand/libcountertop/pkg/display/navigation"
 	"github.com/ygelfand/libcountertop/pkg/display/theme"
 	"github.com/ygelfand/libcountertop/pkg/display/ui"
@@ -16,8 +17,13 @@ import (
 
 func (a *App) root(w *gogui.Window) gogui.View {
 	a.papering, a.homeDrawn, a.weatherDrawn = false, false, false
+	a.pairDrawn = false
 	v := a.compose(w)
 	a.papered.Store(a.papering)
+	if a.o.Poster != nil {
+		a.paired.Store(a.pairDrawn)
+		a.o.Poster.SetPaired(a.pairDrawn)
+	}
 	if a.o.Lovelace != nil {
 		a.o.Lovelace.Home.SetShown(a.homeDrawn)
 	}
@@ -236,17 +242,42 @@ func (a *App) nativeDash(w *gogui.Window, vw, vh, top, margin int, pal theme.The
 		}
 		return append(layers, kind.Draw(w, at, showing, pal))
 	}
-	a.paper(ui.Rect{W: vw, H: vh}, pal.Background)
+	if a.o.Poster != nil && a.o.Poster.Shows() && cfg.Idle.First.Photos() && cfg.Idle.Second.Photos() {
+		areas := idleview.Areas(vw, vh, 2)
+		a.pairDrawn = a.paper(areas[0], pal.Background) &&
+			a.secondPaper.Keep(areas[1], a.o.Poster.Look(pal.Background))
+		if a.pairDrawn {
+			for i, area := range areas {
+				frame := a.o.Poster.Frame()
+				if i == 1 {
+					frame = a.o.Poster.Second()
+				}
+				area.Y += top
+				area.H -= top
+				if pic, ok := frame.Showing(); ok {
+					if text := photoCaption(pic.Place, pic.Taken); text != "" {
+						layers = append(layers, captionLayer(w, area, text, cfg.Weather.Dashboard && i == 1))
+					}
+				}
+			}
+		}
+	}
+	if !a.pairDrawn {
+		a.paper(ui.Rect{W: vw, H: vh}, pal.Background)
+	}
 	if face, ok := clockview.Of(cfg.Clock.Face); ok {
 		r.Behind = a.behind(cfg.Clock.Backing, box, pal)
-		layers = append(layers, widgets.Placed(box, face.Draw(w, box, r, ink)))
+		clock := photoOverlay(box.W, box.H, ink, a.papering && face.Name == "plain",
+			func(colors theme.Theme) gogui.View { return face.Draw(w, box, r, colors) })
+		layers = append(layers, widgets.Placed(box, clock))
 	}
 	if r, ok := a.o.Forecast.Now(); (ok || a.weather.Alerting()) && cfg.Weather.Dashboard {
 		a.weatherDrawn = true
-		layers = append(
-			layers,
-			a.weather.Layer(w, r, cfg.Weather.WeatherLayout, vw, vh, float32(top), pal),
-		)
+		layers = append(layers, photoOverlay(vw, vh, pal,
+			a.papering && cfg.Weather.Look == schema.WeatherCompact && !a.weather.Alerting(),
+			func(colors theme.Theme) gogui.View {
+				return a.weather.Layer(w, r, cfg.Weather.WeatherLayout, vw, vh, float32(top), colors)
+			}))
 	}
 	return layers
 }
