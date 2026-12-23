@@ -36,35 +36,51 @@ func TestTheWakeWordAndRequestAreMatched(t *testing.T) {
 	h.Add(make([]int16, voiceprint.SampleRate))
 	h.Add(s[voiceprint.SampleRate*6/10 : voiceprint.SampleRate*16/10])
 
-	e := clipEmbedder{clips: make(chan []int16, 1)}
+	e := clipEmbedder{clips: make(chan []int16, 4)}
 	printed := make(chan []float32, 1)
 	New(
 		h,
 		e,
-		func(_ time.Time, _ []int16, p []float32) { printed <- p },
+		func(_ time.Time, _ [][]int16, ps [][]float32) {
+			for _, p := range ps {
+				printed <- p
+			}
+		},
 		func(_ time.Time, err error) { t.Errorf("missed: %v", err) },
 	).Spoke(time.Now())
 	h.Add(s[voiceprint.SampleRate*16/10 : voiceprint.SampleRate*36/10])
 	h.Add(make([]int16, voiceprint.SampleRate*3/2))
 
 	select {
-	case clip := <-e.clips:
-		if len(clip) != voiceprint.ClipSamples {
-			t.Fatalf("clip has %d samples, want %d", len(clip), voiceprint.ClipSamples)
-		}
-		var loud int
-		for _, s := range clip {
-			if s > 1000 || s < -1000 {
-				loud++
-			}
-		}
-		if loud < len(clip)/20 {
-			t.Errorf("only %d loud samples: the clip should be the speech, repeated", loud)
+	case p := <-printed:
+		if len(p) != 1 {
+			t.Errorf("heard got %v", p)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no clip was embedded")
 	}
-	if p := <-printed; len(p) != 1 {
-		t.Errorf("heard got %v", p)
+	var clips int
+	for {
+		select {
+		case clip := <-e.clips:
+			clips++
+			if len(clip) != voiceprint.ClipSamples {
+				t.Fatalf("clip has %d samples, want %d", len(clip), voiceprint.ClipSamples)
+			}
+			var loud int
+			for _, s := range clip {
+				if s > 1000 || s < -1000 {
+					loud++
+				}
+			}
+			if loud < len(clip)/20 {
+				t.Errorf("only %d loud samples: the clip should be the speech, repeated", loud)
+			}
+		default:
+			if clips == 0 {
+				t.Fatal("no clip was embedded")
+			}
+			return
+		}
 	}
 }

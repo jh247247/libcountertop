@@ -64,15 +64,15 @@ func TestEachVoiceIsJudgedByItsOwnThreshold(t *testing.T) {
 		{ID: "a", Name: "Ann", Threshold: Loosest, Prints: [][]float32{{1, 0, 0}}},
 		{ID: "b", Name: "Bo", Threshold: Strictest, Prints: [][]float32{{0, 1, 0}}},
 	})
-	s.heard(time.Now(), nil, []float32{0.35, 0.3, 0.89})
+	s.heard(time.Now(), nil, [][]float32{{0.35, 0.3, 0.89}})
 	if got := s.speaker.Get(); got != "Ann" {
 		t.Errorf("a 0.35 match against Ann at %.2f gave %q, want Ann", Loosest, got)
 	}
-	s.heard(time.Now(), nil, []float32{0.3, 0.6, 0.74})
+	s.heard(time.Now(), nil, [][]float32{{0.3, 0.6, 0.74}})
 	if got := s.speaker.Get(); got != unknown {
 		t.Errorf("a 0.60 match against Bo at %.2f gave %q, want %q", Strictest, got, unknown)
 	}
-	s.heard(time.Now(), nil, []float32{0, 0.8, 0.6})
+	s.heard(time.Now(), nil, [][]float32{{0, 0.8, 0.6}})
 	if got := s.speaker.Get(); got != "Bo" {
 		t.Errorf("a 0.80 match against Bo at %.2f gave %q, want Bo", Strictest, got)
 	}
@@ -98,11 +98,11 @@ func TestTheTurnThatAskedHearsItsOwnAnswer(t *testing.T) {
 	s.mu.Lock()
 	s.asked[at] = func(n, p string, sc float64, _ error) { name, person, score = n, p, sc }
 	s.mu.Unlock()
-	s.heard(at.Add(time.Second), nil, []float32{1, 0})
+	s.heard(at.Add(time.Second), nil, [][]float32{{1, 0}})
 	if name != "" {
 		t.Errorf("a match for another wake answered this turn with %q", name)
 	}
-	s.heard(at, nil, []float32{1, 0.1})
+	s.heard(at, nil, [][]float32{{1, 0.1}})
 	if name != "Ann" || person != "person.ann" || score < 0.99 {
 		t.Errorf("answer %q %q %.2f, want Ann", name, person, score)
 	}

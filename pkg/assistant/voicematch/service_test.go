@@ -80,6 +80,27 @@ func TestProfilesActionReplacesTheSet(t *testing.T) {
 	}
 }
 
+func TestTheBestCandidateClipNamesTheSpeaker(t *testing.T) {
+	s := newService(t)
+	_ = s.SetProfiles([]Profile{
+		{ID: "a", Name: "Ann", Threshold: Default, Prints: [][]float32{{1, 0, 0}}},
+		{ID: "b", Name: "Bo", Threshold: Default, Prints: [][]float32{{0, 1, 0}}},
+	})
+	at := time.Now()
+	var name string
+	s.mu.Lock()
+	s.asked[at] = func(n, _ string, _ float64, _ error) { name = n }
+	s.mu.Unlock()
+	first, second := []int16{1, 2}, []int16{3, 4}
+	s.heard(at, [][]int16{first, second}, [][]float32{{0.9, 0.1, 0}, {0, 1, 0}})
+	if name != "Bo" {
+		t.Errorf("speaker %q, want Bo from the better of the two clips", name)
+	}
+	if got := s.Last(); !slices.Equal(got, second) {
+		t.Errorf("last clip %v, want %v", got, second)
+	}
+}
+
 func TestLastSpeakerNamesTheClosestAboveTheThreshold(t *testing.T) {
 	s := newService(t)
 	_ = s.SetProfiles([]Profile{
@@ -89,7 +110,7 @@ func TestLastSpeakerNamesTheClosestAboveTheThreshold(t *testing.T) {
 	at := time.Now()
 	var seen []Identified
 	s.Identified.Listen(func(i Identified) { seen = append(seen, i) })
-	s.heard(at, []int16{7}, []float32{0.1, 1})
+	s.heard(at, [][]int16{{7}}, [][]float32{{0.1, 1}})
 	if len(seen) != 1 || !seen[0].At.Equal(at) || !seen[0].Known ||
 		seen[0].Match.Profile.ID != "b" {
 		t.Errorf("identified %+v, want Bo known at the wake time", seen)
@@ -100,11 +121,11 @@ func TestLastSpeakerNamesTheClosestAboveTheThreshold(t *testing.T) {
 	if got := s.Last(); len(got) != 1 || got[0] != 7 {
 		t.Errorf("last clip %v, want the one just matched", got)
 	}
-	s.heard(at, nil, []float32{1, 1})
+	s.heard(at, nil, [][]float32{{1, 1}})
 	if got := s.speaker.Get(); got != "Ann" && got != "Bo" {
 		t.Errorf("an even split above the threshold should still name someone, got %q", got)
 	}
-	s.heard(at, nil, []float32{-1, -1})
+	s.heard(at, nil, [][]float32{{-1, -1}})
 	if got := s.speaker.Get(); got != unknown {
 		t.Errorf("speaker %q, want %q", got, unknown)
 	}
@@ -136,6 +157,83 @@ func TestWakeClipKeepsOnlyTheSpeechAndRepeatsIt(t *testing.T) {
 func TestWakeClipRefusesSilence(t *testing.T) {
 	if _, _, err := wakeClip(make([]int16, voiceprint.SampleRate*2)); !errors.Is(err, ErrNoSpeech) {
 		t.Errorf("silence gave %v, want ErrNoSpeech", err)
+	}
+}
+
+func TestWakeClipsPrefersTheRequestAfterWake(t *testing.T) {
+	voice := speech(t)
+	pre := voice[:voiceprint.SampleRate*3/2]
+	post := slices.Concat(
+		voice[voiceprint.SampleRate*3/2:],
+		make([]int16, voiceprint.SampleRate*3-len(voice[voiceprint.SampleRate*3/2:])),
+	)
+	window := slices.Concat(pre, post)
+
+	clips, _, err := wakeClips(window, wakeBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clips) != 1 {
+		t.Fatalf("got %d clips, want only the post-wake clip", len(clips))
+	}
+	want, _, err := wakeClip(post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(clips[0], want) {
+		t.Error("the clip should be the speech after the wake word, not the pre-wake window")
+	}
+}
+
+func TestWakeClipsFallsBackToTheWholeWindowWithoutARequest(t *testing.T) {
+	voice := speech(t)
+	window := slices.Concat(
+		voice[:voiceprint.SampleRate*3/2],
+		make([]int16, voiceprint.SampleRate*3),
+	)
+
+	clips, _, err := wakeClips(window, wakeBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clips) != 1 {
+		t.Fatalf("got %d clips, want the whole window", len(clips))
+	}
+	want, _, err := wakeClip(window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(clips[0], want) {
+		t.Error("with no speech after wake the whole window should be used")
+	}
+}
+
+func TestWakeClipsKeepsBothForAShortRequest(t *testing.T) {
+	voice := speech(t)
+	pre := voice[voiceprint.SampleRate*6/10 : voiceprint.SampleRate*6/10+voiceprint.SampleRate*3/2]
+	short := slices.Concat(
+		voice[voiceprint.SampleRate*6/10:voiceprint.SampleRate*6/10+voiceprint.SampleRate/2],
+		make([]int16, voiceprint.SampleRate*5/2),
+	)
+	window := slices.Concat(pre, short)
+
+	clips, _, err := wakeClips(window, wakeBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clips) != 2 {
+		t.Fatalf("got %d clips, want the post-wake and whole-window candidates", len(clips))
+	}
+	postWant, _, err := wakeClip(short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wholeWant, _, err := wakeClip(window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(clips[0], postWant) || !slices.Equal(clips[1], wholeWant) {
+		t.Error("a short request should keep the post-wake clip and the whole window")
 	}
 }
 

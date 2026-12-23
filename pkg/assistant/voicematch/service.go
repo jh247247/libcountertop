@@ -246,11 +246,32 @@ func (s *Service) Spoke(
 	return true
 }
 
-func (s *Service) heard(at time.Time, clip []int16, print []float32) {
-	s.mu.Lock()
-	s.last = clip
-	s.mu.Unlock()
-	m, ok := best(print, s.Profiles())
+func (s *Service) heard(at time.Time, clips [][]int16, prints [][]float32) {
+	var m Match
+	var clip []int16
+	ok := false
+	profiles := s.Profiles()
+	for i, print := range prints {
+		cand, found := best(print, profiles)
+		if !found {
+			continue
+		}
+		if !ok || cand.Score > m.Score {
+			m, ok = cand, true
+			clip = nil
+			if i < len(clips) {
+				clip = clips[i]
+			}
+		}
+	}
+	if len(clips) > 0 {
+		s.mu.Lock()
+		if clip == nil {
+			clip = clips[0]
+		}
+		s.last = clip
+		s.mu.Unlock()
+	}
 	if !ok {
 		return
 	}
@@ -464,7 +485,7 @@ func (s *Service) sample(
 		if err != nil {
 			return nil, err
 		}
-		clip, took, err := wakeClip(window)
+		clips, took, err := wakeClips(window, wakeBefore)
 		if errors.Is(err, ErrNoSpeech) {
 			step.Stage = Missed
 			say(step)
@@ -475,7 +496,7 @@ func (s *Service) sample(
 		}
 		step.Stage, step.Took = Heard, took
 		say(step)
-		return clip, nil
+		return clips[0], nil
 	}
 	return nil, ErrNoSpeech
 }
