@@ -45,6 +45,9 @@ type Engine struct {
 	Threshold func(slot int) float64
 
 	OnDetect func(wake.Detection)
+	// OnCandidate runs under the engine lock before dispatch. Snapshot only;
+	// don't block on storage or call back into the engine.
+	OnCandidate func(wake.Detection, string, time.Time)
 
 	OnReady func(slot int)
 
@@ -431,6 +434,9 @@ func (e *Engine) judge(n int, s *slot, score float64, now time.Time) {
 		if s.peak >= NearMiss && now.Sub(s.peakAt) > NearMissSettle {
 			slog.Debug("wake near miss", "slot", n+1, "id", s.model.ID, "peak", s.peak,
 				"cutoff", cutoff, "dropped", e.Dropped())
+			if e.OnCandidate != nil && s.peak < cutoff {
+				e.OnCandidate(wake.Detection{Slot: n, Score: s.peak, Cutoff: cutoff}, s.model.ID, s.peakAt)
+			}
 			s.peak = 0
 		}
 		return
@@ -438,6 +444,9 @@ func (e *Engine) judge(n int, s *slot, score float64, now time.Time) {
 
 	s.holding, s.holdEnds = true, now.Add(Hold)
 	s.crossing, s.peak = score, score
+	if e.OnCandidate != nil && s.model.Kind != wake.KindPryon {
+		e.OnCandidate(wake.Detection{Slot: n, Score: score, Cutoff: cutoff}, s.model.ID, now)
+	}
 
 	if e.OnDetect != nil {
 		d := wake.Detection{Slot: n, Score: score, Cutoff: cutoff}
