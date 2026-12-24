@@ -6,7 +6,29 @@ import (
 	"time"
 
 	"github.com/ygelfand/libcountertop/pkg/hook"
+	"github.com/ygelfand/libcountertop/pkg/inference/wake"
 )
+
+func TestSilentWakeExcludesFollowUpsAndManualTurns(t *testing.T) {
+	d := wake.Detection{At: time.Now(), Slot: 1, Score: .91, Cutoff: .7}
+	c := &Conversation{phase: phaseListening}
+	var got []wake.Detection
+	c.Mistaken.Listen(func(w wake.Detection) { got = append(got, w) })
+	c.markSilentWake()
+	c.wakeEvent = d
+	c.followUp = true
+	c.markSilentWake()
+	c.followUp = false
+	c.said = "lights"
+	c.markSilentWake()
+	c.said = ""
+	c.markSilentWake()
+	c.phase = phaseIdle
+	c.markSilentWake()
+	if len(got) != 1 || got[0] != d {
+		t.Fatalf("wrong detection marked silent: %v", got)
+	}
+}
 
 func TestOldReplyCannotEndOrDisarmNewReply(t *testing.T) {
 	c := &Conversation{phase: phaseReplying, replyID: 2, deadline: time.NewTimer(time.Hour)}

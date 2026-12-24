@@ -47,7 +47,7 @@ type Engine struct {
 	OnDetect func(wake.Detection)
 	// OnCandidate runs under the engine lock before dispatch. Snapshot only;
 	// don't block on storage or call back into the engine.
-	OnCandidate func(wake.Detection, string, time.Time)
+	OnCandidate func(wake.Detection, string)
 
 	OnReady func(slot int)
 
@@ -435,7 +435,7 @@ func (e *Engine) judge(n int, s *slot, score float64, now time.Time) {
 			slog.Debug("wake near miss", "slot", n+1, "id", s.model.ID, "peak", s.peak,
 				"cutoff", cutoff, "dropped", e.Dropped())
 			if e.OnCandidate != nil && s.peak < cutoff {
-				e.OnCandidate(wake.Detection{Slot: n, Score: s.peak, Cutoff: cutoff}, s.model.ID, s.peakAt)
+				e.OnCandidate(wake.Detection{At: s.peakAt, Slot: n, Score: s.peak, Cutoff: cutoff}, s.model.ID)
 			}
 			s.peak = 0
 		}
@@ -444,15 +444,14 @@ func (e *Engine) judge(n int, s *slot, score float64, now time.Time) {
 
 	s.holding, s.holdEnds = true, now.Add(Hold)
 	s.crossing, s.peak = score, score
-	if e.OnCandidate != nil && s.model.Kind != wake.KindPryon {
-		e.OnCandidate(wake.Detection{Slot: n, Score: score, Cutoff: cutoff}, s.model.ID, now)
+	d := wake.Detection{At: now, Slot: n, Score: score, Cutoff: cutoff}
+	if s.model.Kind == wake.KindPryon {
+		d.Cutoff = 0
+	} else if e.OnCandidate != nil {
+		e.OnCandidate(d, s.model.ID)
 	}
 
 	if e.OnDetect != nil {
-		d := wake.Detection{Slot: n, Score: score, Cutoff: cutoff}
-		if s.model.Kind == wake.KindPryon {
-			d.Cutoff = 0
-		}
 		e.notify("wake detected", func() { e.OnDetect(d) })
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/zserge/microwakeword"
 
@@ -32,6 +33,7 @@ const (
 )
 
 type Detection struct {
+	At     time.Time
 	Slot   int
 	Score  float64
 	Cutoff float64

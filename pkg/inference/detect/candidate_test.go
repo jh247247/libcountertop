@@ -11,13 +11,11 @@ func TestCandidateSettlesOnceAtPeakOrCrosses(t *testing.T) {
 	e := New(2, nil)
 	e.Threshold = func(int) float64 { return .7 }
 	var events []wake.Detection
-	var times []time.Time
-	e.OnCandidate = func(d wake.Detection, id string, at time.Time) {
+	e.OnCandidate = func(d wake.Detection, id string) {
 		if id != "second" || d.Slot != 1 || d.Cutoff != .7 {
 			t.Fatalf("wrong model or slot: %s %+v", id, d)
 		}
 		events = append(events, d)
-		times = append(times, at)
 	}
 	s := &slot{model: wake.Model{ID: "second", Kind: wake.KindOpenWakeWord}}
 	now := time.Now()
@@ -36,7 +34,7 @@ func TestCandidateSettlesOnceAtPeakOrCrosses(t *testing.T) {
 	e.judge(1, s, .7, cross)
 	e.judge(1, s, .9, cross.Add(Hold))
 	e.judge(1, s, .88, cross.Add(Hold+time.Millisecond))
-	if len(events) != 2 || events[0].Score != .5 || times[0] != peak || events[1].Score != .7 || times[1] != cross {
-		t.Fatalf("want one settled miss and one wake, got %v at %v", events, times)
+	if len(events) != 2 || events[0].Score != .5 || events[0].At != peak || events[1].Score != .7 || events[1].At != cross {
+		t.Fatalf("want one settled miss and one wake, got %v", events)
 	}
 }

@@ -72,13 +72,15 @@ type event struct {
 }
 
 type Conversation struct {
-	replyID uint64
-	options Dependencies
-	Word    func(int) (string, bool)
-	Ended   hook.Hook[struct{}]
-	vs      *esphome.VoiceSatellite
-	source  Microphone
-	speaker Speaker
+	replyID   uint64
+	options   Dependencies
+	Word      func(int) (string, bool)
+	Ended     hook.Hook[struct{}]
+	Mistaken  hook.Hook[wake.Detection]
+	wakeEvent wake.Detection
+	vs        *esphome.VoiceSatellite
+	source    Microphone
+	speaker   Speaker
 
 	sound  Sound
 	player interface{ Sounding(bool) }
@@ -395,6 +397,7 @@ func (c *Conversation) handle(e event) {
 		}
 		if e.code == errNoText {
 			slog.Info("nothing heard", "slot", c.slot+1, "message", e.msg)
+			c.markSilentWake()
 			c.clearPending()
 			c.idle("nothing heard", activity.Cancelled)
 			return
@@ -461,6 +464,12 @@ func (c *Conversation) handle(e event) {
 	}
 }
 
+func (c *Conversation) markSilentWake() {
+	if c.phase != phaseIdle && !c.followUp && c.said == "" && !c.wakeEvent.At.IsZero() {
+		c.Mistaken.Emit(c.wakeEvent)
+	}
+}
+
 func (c *Conversation) muted() (bool, error) { return c.options.Muted() }
 
 func (c *Conversation) start(n nextTurn) {
@@ -505,6 +514,7 @@ func (c *Conversation) start(n nextTurn) {
 
 	c.slot = slot
 	c.followUp = n.followUp
+	c.wakeEvent = n.woke
 
 	c.hold(true)
 
